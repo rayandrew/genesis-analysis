@@ -1,0 +1,100 @@
+"""Tables over a genesis file from dftracer_genesis_gen_dist.
+
+A genesis file holds one ``run`` record per PAPI set, one ``func`` record per
+call path and one ``counter`` record per call path and metric. Each PAPI set is
+a separate execution, so a counter of a call path comes from the sets that
+measured it and is averaged over them.
+"""
+
+import gzip
+import html
+import json
+from pathlib import Path
+
+from dftracer.utils import DataFrame, TraceViewer, col
+
+KERNEL_CATS = ["KERNEL_DISPATCH"]
+FUNCTION_CATS = ["C_APP", "CPP_APP"]
+# Variorum's "other" family holds readings that are not watts.
+POWER_PREFIXES = tuple(
+    f"{family}.power." for family in ("node", "cpu", "gpu", "memory", "network")
+)
+
+
+def run_keys(path: str | Path) -> DataFrame:
+    """One row per run with its keys: run, app, system, unique_input, nodes,
+    ppn and papi_set.
+
+    dftracer-utils 0.0.14 does not return ``run`` records from a scan, so this
+    reads their lines directly. They are few.
+    """
+    keys = ("run", "app", "system", "unique_input", "nodes", "ppn", "papi_set")
+    rows = []
+    with gzip.open(path, "rt") as f:
+        for line in f:
+            if '"gtype":"run"' in line:
+                r = json.loads(line)
+                rows.append({k: r.get(k) for k in keys})
+    return DataFrame.from_records(rows)
+
+
+def load(path: str | Path) -> tuple[DataFrame, DataFrame]:
+    """The ``func`` and ``counter`` records of a genesis file."""
+    tv = TraceViewer(str(path))
+    funcs = tv.filter(col("gtype") == "func").collect()
+    counters = tv.filter(col("gtype") == "counter").collect()
+    return funcs, counters
+
+
+def calls(funcs: DataFrame, cats: list[str]) -> DataFrame:
+    """Calls and time of each call name of the categories in one run, averaged
+    over the runs."""
+    k = funcs[funcs["cat"].isin(cats)]
+    per_run = k.groupby(["name", "run"]).agg({"count": "sum", "dur.sum": "sum"})
+    t = per_run.groupby("name").agg(
+        {"count": "mean", "dur.sum": "mean", "run": "count"}
+    )
+    t = t.rename(columns={"count": "calls", "dur.sum": "time_us", "run": "runs"})
+    t = t.with_columns(us_per_call=t["time_us"] / t["calls"])
+    return t.sort_values("time_us", ascending=False)
+
+
+def counters_of(counters: DataFrame, names: list[str]) -> DataFrame:
+    """Each PAPI counter (CPU or rocp_sdk GPU) of the named calls: the total over
+    a run, averaged over the runs whose PAPI set measured it."""
+    c = counters[(counters["scope"] == "pid") & counters["name"].isin(names)]
+    per_run = c.groupby(["name", "metric", "run"]).agg({"v.sum": "sum"})
+    t = per_run.groupby(["name", "metric"]).agg({"v.sum": "mean", "run": "count"})
+    return t.rename(columns={"v.sum": "total", "run": "runs"})
+
+
+def power(counters: DataFrame, names: list[str]) -> DataFrame:
+    """Mean power in watts of each Variorum sensor while the named call
+    paths ran: the mean over the call paths of a run, then over the runs that
+    have it (``runs``)."""
+    p = counters[
+        counters["name"].isin(names)
+        & (counters["scope"] == "host")
+        & (counters["kind"] == "gauge")
+    ]
+    is_power = p["metric"].str_starts_with(POWER_PREFIXES[0])
+    for prefix in POWER_PREFIXES[1:]:
+        is_power = is_power | p["metric"].str_starts_with(prefix)
+    per_run = p[is_power].groupby(["name", "metric", "run"]).agg({"v.avg": "mean"})
+    t = per_run.groupby(["name", "metric"]).agg({"v.avg": "mean", "run": "count"})
+    return t.rename(columns={"v.avg": "watts", "run": "runs"})
+
+
+def show(frame: DataFrame, digits: int = 4) -> str:
+    """An HTML table of the frame for a notebook, with floats to ``digits``
+    significant digits. DataFrame.to_html needs pandas."""
+
+    def cell(v):
+        return f"{v:.{digits}g}" if isinstance(v, float) else html.escape(str(v))
+
+    head = "".join(f"<th>{html.escape(c)}</th>" for c in frame.columns)
+    body = "".join(
+        "<tr>" + "".join(f"<td>{cell(v)}</td>" for v in row) + "</tr>"
+        for row in frame.rows()
+    )
+    return f"<table><thead><tr>{head}</tr></thead><tbody>{body}</tbody></table>"
