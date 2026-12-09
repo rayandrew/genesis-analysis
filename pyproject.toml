@@ -1,19 +1,25 @@
 [project]
 name = "dftracer-genesis-analysis"
 version = "0.1.0"
-description = "Tutorials that analyze the genesis sweep traces with the dftracer-utils Python API"
+description = "Counters and power for each GPU kernel and annotated function, read from a dftracer genesis file"
 requires-python = ">=3.12"
 dependencies = [
-    "dftracer-utils>=0.0.14.post6.dev0",
+    "dftracer-utils>=0.0.14",
     "matplotlib>=3.11.2",
-    "pandas>=3.0.6",
 ]
 
 [dependency-groups]
 dev = [
     "ipykernel>=7.4.0",
-    "jupytext>=1.19.6",
-    "nbconvert>=7.17.1",
-    "nbmake>=1.5.5",
     "pytest>=9.1.1",
 ]
+
+[build-system]
+requires = ["uv_build>=0.9,<0.12"]
+build-backend = "uv_build"
+
+[tool.uv.build-backend]
+module-name = "genesis_analysis"
+
+[tool.uv]
+prerelease = "disallow"

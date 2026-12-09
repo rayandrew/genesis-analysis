@@ -1,50 +1,57 @@
-# dftracer-genesis-analysis
+# genesis-analysis
 
-Tutorials that analyze the genesis sweep traces with the dftracer-utils Python API, and a check that the tutorials still give the output they show.
+Counters and power for each GPU kernel and annotated function, read from a dftracer genesis file.
 
-## Tutorials
+It takes a dftracer run in three steps.
 
-Work through them in order, on a corona login node.
+1. The raw run: one folder for each PAPI set, with the app traces and the `dftracer_service` traces.
+2. The compacted run: `dftracer_split` joins the traces into equal chunks.
+3. The genesis file: `dftracer_genesis_gen_dist` writes, for each call path, its time and the counters and power credited to it.
 
-1. [Count the runs in a genesis trace](tutorials/01-count-the-runs.md), about 10 minutes.
-2. [Find where amg spends its time](tutorials/02-where-amg-spends-its-time.md), about 15 minutes.
-3. [Count instructions per cycle for each call path](tutorials/03-count-instructions-per-cycle.md), about 10 minutes.
-4. [Read the full sweep in a Flux job](tutorials/04-read-the-full-sweep-in-a-flux-job.md), about 5 minutes plus a 6-minute job.
-5. [Build the call tree of one amg run](tutorials/05-build-the-call-tree-of-one-run.md), about 15 minutes.
-6. [Measure the flop rate as processes share a node](tutorials/06-flop-rate-as-processes-share-a-node.md), about 10 minutes.
-7. [Measure how much of main is MPI](tutorials/07-mpi-share-of-main.md), about 10 minutes.
-8. [Compare the three systems](tutorials/08-compare-the-systems.md), about 15 minutes.
-9. [Check how repeatable the runs are](tutorials/09-spread-and-repeatability.md), about 10 minutes.
-10. [Read merged distributions](tutorials/10-merged-distributions.md), about 10 minutes.
-11. [Measure the scaling efficiency](tutorials/11-scaling-efficiency.md), about 10 minutes.
-12. [Read the host counters of each run](tutorials/12-host-counters.md), about 10 minutes.
-13. [Read the counters of each function by layer](tutorials/13-counters-of-each-function.md), about 10 minutes.
+A notebook then reads the genesis file with the dftracer-utils `TraceViewer` and `DataFrame` and shows tables and plots.
 
-Tutorials 1 to 3 and 5 use a 162 MB sample of the sweep.
-The full sweep is one 17 GB file, `/usr/workspace/genesis-wisdom/dftracer-traces/genesis-sweep/genesis.pfw.gz`, with 9,624 runs.
-Tutorial 4 reads it in a batch job, and tutorials 6 to 13 read it in Python on a compute node, after tutorial 4 has built its index.
+## Install
 
-## Set up
-
-The pages need a prerelease of dftracer-utils, and `uv.lock` pins the one they were recorded with.
+You need [uv](https://docs.astral.sh/uv/) and Python 3.12 or newer, on Linux or macOS.
 
 ```bash
+git clone https://github.com/rayandrew/genesis-analysis.git
+cd genesis-analysis
 uv sync
 ```
 
-With pip, install the prerelease with `--pre`:
+The genesis step needs a dftracer-utils build that reads Variorum power records and names a PAPI set by its rocp_sdk counters.
+dftracer-utils 0.0.14 skips such a run with `unknown host counter category cpu`.
+Put that build's `bin` folder on `PATH` for the step below.
+
+## Quickstart
+
+Make the genesis file of the XSBench run on tuolumne (one MI300A node, 5 PAPI sets).
 
 ```bash
-pip install --pre "dftracer-utils>=0.0.14.post6.dev0" matplotlib pandas
+scripts/build_genesis.sh /p/lustre5/sinurat1/xsbench-1ms-sets/event_small_hash/nodes_1/ppn_1_agents/raw \
+    data/xsbench xsbench tuolumne gpu_event_small_hash 1 1
 ```
 
-## Check the tutorials
+```text
+Verification: PASSED - all events present in output
+Wrote 5 run(s) to data/xsbench/genesis.pfw.gz, skipped 0
+```
 
-`tools/run_tutorial.py` runs the Python blocks of a page in one session and compares each output with the text block after it.
+Then open [`notebooks/xsbench_genesis.ipynb`](notebooks/xsbench_genesis.ipynb).
+It shows the time, the counters and the power of each kernel and function.
+Set `GENESIS_FILE` to read another genesis file.
 
 ```bash
-uv run python tools/run_tutorial.py tutorials/*.md
+uv run --with jupyterlab jupyter lab notebooks/xsbench_genesis.ipynb
 ```
 
-Add `--record` to write the real output into the pages instead.
-Run it on corona, where the sample is.
+## Tests
+
+```bash
+uv run pytest
+```
+
+## Older tutorials
+
+The 13 tutorials on the genesis sweep of AMG and miniFE are at the tag [`v0-amg-tutorials`](https://github.com/rayandrew/genesis-analysis/tree/v0-amg-tutorials).
