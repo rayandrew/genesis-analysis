@@ -49,6 +49,36 @@ def genesis_file(tmp_path):
         | {"path": "main;" + KERNEL},
         counter("r2", KERNEL, "PAPI_TOT_CYC", "pid", "delta", sum=30.0),
         counter("r1", KERNEL, "rocp_sdk:::SQ_WAVES:device=0", "pid", "delta", sum=7.0),
+        counter(
+            "r1",
+            KERNEL,
+            "rocp_sdk:::TCC_EA0_RDREQ_LEVEL_sum:device=0",
+            "pid",
+            "delta",
+            sum=6.0,
+        ),
+        counter(
+            "r1", KERNEL, "rocp_sdk:::SQ_LEVEL_WAVES:device=0", "pid", "delta", sum=-5.0
+        ),
+        counter(
+            "r1", KERNEL, "rocp_sdk:::SQ_IFETCH_LEVEL:device=0", "pid", "delta", sum=3.0
+        ),
+        counter(
+            "r1",
+            KERNEL,
+            "rocp_sdk:::SQ_INST_LEVEL_VMEM:device=0",
+            "pid",
+            "delta",
+            sum=-2.0,
+        ),
+        counter(
+            "r1",
+            KERNEL,
+            "rocp_sdk:::SQ_ACCUM_PREV_HIRES:device=0",
+            "pid",
+            "delta",
+            sum=8.0,
+        ),
         counter("r1", KERNEL, "net-lo.bytes_sent", "host", "delta", sum=99.0),
         counter("r1", KERNEL, "node.power.total", "host", "gauge", avg=400.0),
         counter("r1", KERNEL, "node.power.total", "host", "gauge", avg=300.0)
@@ -88,12 +118,16 @@ def test_calls_average_each_run(genesis_file):
     assert g.calls(funcs, g.FUNCTION_CATS)["name"].to_list() == ["main"]
 
 
-def test_counters_keep_process_counters_only(genesis_file):
+def test_counters_keep_process_totals_only(genesis_file):
     _, counters = g.load(genesis_file)
     c = g.counters_of(counters, [KERNEL]).sort_values("metric")
-    assert c["metric"].to_list() == ["PAPI_TOT_CYC", "rocp_sdk:::SQ_WAVES:device=0"]
-    assert c["total"].to_list() == [22.0, 7.0]
-    assert c["runs"].to_list() == [2, 1]
+    assert c["metric"].to_list() == [
+        "PAPI_TOT_CYC",
+        "rocp_sdk:::SQ_WAVES:device=0",
+        "rocp_sdk:::TCC_EA0_RDREQ_LEVEL_sum:device=0",
+    ]
+    assert c["total"].to_list() == [22.0, 7.0, 6.0]
+    assert c["runs"].to_list() == [2, 1, 1]
 
 
 def test_power_keeps_power_sensors_only(genesis_file):

@@ -20,6 +20,16 @@ POWER_PREFIXES = tuple(
     f"{family}.power." for family in ("node", "cpu", "gpu", "memory", "network")
 )
 
+# rocp_sdk level counters read how much is in flight now, and
+# SQ_ACCUM_PREV_HIRES sums one of them, so the sum of their changes over a
+# window is not a count. TCC_*_LEVEL_sum counters do add up, so they stay.
+NO_TOTAL_MARKS = (
+    "SQ_LEVEL_WAVES",
+    "SQ_INST_LEVEL_",
+    "SQ_IFETCH_LEVEL",
+    "SQ_ACCUM_PREV",
+)
+
 
 def run_keys(path: str | Path) -> DataFrame:
     """One row per run with its keys: run, app, system, unique_input, nodes,
@@ -61,8 +71,12 @@ def calls(funcs: DataFrame, cats: list[str]) -> DataFrame:
 
 def counters_of(counters: DataFrame, names: list[str]) -> DataFrame:
     """Each PAPI counter (CPU or rocp_sdk GPU) of the named calls: the total over
-    a run, averaged over the runs whose PAPI set measured it."""
-    c = counters[(counters["scope"] == "pid") & counters["name"].isin(names)]
+    a run, averaged over the runs whose PAPI set measured it. Counters with no
+    total (``NO_TOTAL_MARKS``) are left out."""
+    keep = (counters["scope"] == "pid") & counters["name"].isin(names)
+    for mark in NO_TOTAL_MARKS:
+        keep = keep & (counters["metric"].str_count(mark) == 0)
+    c = counters[keep]
     per_run = c.groupby(["name", "metric", "run"]).agg({"v.sum": "sum"})
     t = per_run.groupby(["name", "metric"]).agg({"v.sum": "mean", "run": "count"})
     return t.rename(columns={"v.sum": "total", "run": "runs"})
