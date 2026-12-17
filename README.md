@@ -46,6 +46,20 @@ Set `GENESIS_FILE` to read another genesis file.
 uv run --with jupyterlab jupyter lab notebooks/xsbench_genesis.ipynb
 ```
 
+## Laghos with GPU counters for each launch
+
+[`notebooks/laghos_genesis.ipynb`](notebooks/laghos_genesis.ipynb) reads a Laghos run on tuolumne (Sedov, one rank) that has a time run, a CPU PAPI run and 5 GPU counter passes from dftracer's HIP counter mode.
+The genesis file holds the time and CPU runs.
+The GPU counters come from `gpu_counters_per_kernel.csv`, because `dftracer_genesis_gen_dist` does not read `GPU_COUNTER` events.
+Copy the inputs into `data/laghos/`:
+
+```bash
+mkdir -p data/laghos
+d=/p/lustre5/sinurat1/laghos-genesis-b12932c
+scp tuolumne:$d/genesis/genesis.pfw.gz tuolumne:$d/gpu_counters_per_kernel.csv tuolumne:$d/checks.txt data/laghos/
+uv run --with jupyterlab jupyter lab notebooks/laghos_genesis.ipynb
+```
+
 ## Tests
 
 ```bash
