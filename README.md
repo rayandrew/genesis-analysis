@@ -49,17 +49,19 @@ uv run --with jupyterlab jupyter lab notebooks/xsbench_genesis.ipynb
 ## Laghos with GPU counters for each launch
 
 [`notebooks/laghos_genesis.ipynb`](notebooks/laghos_genesis.ipynb) reads a Laghos run on tuolumne (Sedov, one rank) that has a time run, a CPU PAPI run, 5 GPU counter passes from dftracer's HIP counter mode and 10 timing runs next to 10 runs with no tool.
-The genesis file holds the time and CPU runs.
-The GPU counters come from `gpu_counters_per_kernel.csv`, because `dftracer_genesis_gen_dist` does not read `GPU_COUNTER` events.
-`analysis/` holds the run times, the raw power and temperature samples and the scripts that made these files.
-The raw traces are in the same folder on tuolumne, with a README.
-Copy the inputs into `data/laghos/`:
+`genesis-gpu.pfw.gz` holds the time, CPU and GPU counter runs, made with dftracer-utils 9065b13 (llnl-asr/dftracer-utils#175).
+The notebook reads the app and `dftracer_service` traces of the time, CPU and timing runs through `genesis_analysis.traces`.
+`analysis/` holds what no trace has, the wall time of each run and the GPU temperature samples, and the scripts that made them.
+The folder on tuolumne has a README.
+Copy the inputs into `data/laghos/` (about 2.3 GB):
 
 ```bash
-mkdir -p data/laghos
+mkdir -p data/laghos/traces/raw2 data/laghos/traces/raw3
 d=/usr/workspace/genesis-wisdom/dftracer-traces/laghos/ray
-scp tuolumne:$d/genesis/genesis.pfw.gz tuolumne:$d/gpu_counters_per_kernel.csv tuolumne:$d/checks.txt data/laghos/
+scp tuolumne:$d/genesis/genesis-gpu.pfw.gz data/laghos/
 scp -r tuolumne:$d/analysis data/laghos/
+scp -r tuolumne:$d/raw2/measure tuolumne:$d/raw2/cpu_1 data/laghos/traces/raw2/
+scp -r "tuolumne:$d/raw3/timing_*" data/laghos/traces/raw3/
 uv run --with jupyterlab jupyter lab notebooks/laghos_genesis.ipynb
 ```
 
