@@ -49,7 +49,7 @@ uv run --with jupyterlab jupyter lab notebooks/xsbench_genesis.ipynb
 ## Laghos with GPU counters for each launch
 
 [`notebooks/laghos_genesis.ipynb`](notebooks/laghos_genesis.ipynb) reads a Laghos run on tuolumne (Sedov, one rank) that has a time run, a CPU PAPI run, 5 GPU counter passes from dftracer's HIP counter mode and 10 timing runs next to 10 runs with no tool, all in one job on one node.
-Every measured number comes from a dftracer trace, also the counters and power of the Mneme replays in the last section.
+Every measurement of the Laghos runs comes from a dftracer trace, and so do the counters and power of the Mneme replays in the last section.
 The other inputs are the MI300A peak rates from AMD and Mneme's record list, record checks and loop times.
 `genesis-21214b4/genesis.pfw.gz` holds the time, CPU and GPU counter runs, made with dftracer-utils 21214b4 (llnl-asr/dftracer-utils#175), which keys each record by call path and category.
 `raw/<run>/` holds the app trace, the `dftracer_service` trace with power and GPU temperature and a wrapper trace with the wall time and the times Laghos printed, which the notebook reads through `genesis_analysis.traces`.
