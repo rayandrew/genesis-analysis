@@ -193,3 +193,17 @@ def test_cats_need_a_cat_column(genesis_file):
     _, counters = g.load(genesis_file)
     with pytest.raises(ValueError, match="cat"):
         g.counters_of(counters, [KERNEL], ["KERNEL_DISPATCH"])
+
+
+def test_gauges_weight_each_path_by_its_count(tmp_path):
+    records = [
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=99, avg=400.0),
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=1, avg=300.0)
+        | {"path": "hipMemcpy;" + KERNEL},
+    ]
+    path = tmp_path / "genesis.pfw.gz"
+    with gzip.open(path, "wt") as f:
+        for r in records:
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    _, counters = g.load(path)
+    assert g.power(counters, [KERNEL])["watts"].to_list() == [399.0]

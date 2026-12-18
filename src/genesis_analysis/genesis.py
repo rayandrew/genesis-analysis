@@ -110,16 +110,23 @@ def _gauges(
     keep = p["metric"].str_starts_with(prefixes[0])
     for prefix in prefixes[1:]:
         keep = keep | p["metric"].str_starts_with(prefix)
-    per_run = p[keep].groupby(["name", "metric", "run"]).agg({"v.avg": "mean"})
+    # A call has one record per call path, so weight each path by its count;
+    # a plain mean lets a path with 1 launch count as much as one with 100,000.
+    p = p[keep]
+    p = p.with_columns(weighted=p["v.avg"] * p["v.n"])
+    per_run = p.groupby(["name", "metric", "run"]).agg(
+        {"weighted": "sum", "v.n": "sum"}
+    )
+    per_run = per_run.with_columns(**{"v.avg": per_run["weighted"] / per_run["v.n"]})
     return per_run.groupby(["name", "metric"]).agg({"v.avg": "mean", "run": "count"})
 
 
 def power(
     counters: DataFrame, names: list[str], cats: list[str] | None = None
 ) -> DataFrame:
-    """Mean power in watts of each Variorum sensor while the named call
-    paths ran: the mean over the call paths of a run, then over the runs that
-    have it (``runs``)."""
+    """Mean power in watts of each Variorum sensor while the named calls
+    ran: the mean over the call paths of a run, weighted by each path's
+    sample count, then the mean over the runs that have it (``runs``)."""
     t = _gauges(counters, names, POWER_PREFIXES, cats)
     return t.rename(columns={"v.avg": "watts", "run": "runs"})
 
