@@ -207,3 +207,20 @@ def test_gauges_weight_each_path_by_its_count(tmp_path):
             f.write(json.dumps(r, separators=(",", ":")) + "\n")
     _, counters = g.load(path)
     assert g.power(counters, [KERNEL])["watts"].to_list() == [399.0]
+
+
+def test_gauges_skip_paths_with_no_samples(tmp_path):
+    records = [
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=1, avg=400.0),
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=1, avg=None)
+        | {"path": "hipMemcpy;" + KERNEL},
+        counter("r2", KERNEL, "node.power.total", "host", "gauge", n=0, avg=0.0),
+    ]
+    path = tmp_path / "genesis.pfw.gz"
+    with gzip.open(path, "wt") as f:
+        for r in records:
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    _, counters = g.load(path)
+    p = g.power(counters, [KERNEL])
+    assert p["watts"].to_list() == [400.0]
+    assert p["runs"].to_list() == [1]

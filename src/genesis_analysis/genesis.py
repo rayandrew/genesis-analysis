@@ -1,7 +1,8 @@
 """Tables over a genesis file from dftracer_genesis_gen_dist.
 
 A genesis file holds one ``run`` record per PAPI set, one ``func`` record per
-call path and one ``counter`` record per call path and metric. Each PAPI set is
+call path and category and one ``counter`` record per call path, category and
+metric. Each PAPI set is
 a separate execution, so a counter of a call path comes from the sets that
 measured it and is averaged over them.
 """
@@ -114,6 +115,8 @@ def _gauges(
     # a plain mean lets a path with 1 launch count as much as one with 100,000.
     p = p[keep]
     p = p.with_columns(weighted=p["v.avg"] * p["v.n"])
+    p = p[["name", "metric", "run", "weighted", "v.n"]].drop_nulls()
+    p = p[p["v.n"] > 0]
     per_run = p.groupby(["name", "metric", "run"]).agg(
         {"weighted": "sum", "v.n": "sum"}
     )
