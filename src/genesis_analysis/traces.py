@@ -53,9 +53,11 @@ def run_event(path: str | Path, name: str = "laghos_run") -> dict:
             event[key.removeprefix("args.")] = value
     for key in [k for k in event if k.endswith("_text")]:
         try:
-            event[key.removesuffix("_text")] = float(event.pop(key))
+            value = float(event[key])
         except (TypeError, ValueError):
-            pass
+            continue
+        event[key.removesuffix("_text")] = value
+        del event[key]
     return event
 
 
