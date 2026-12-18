@@ -114,6 +114,8 @@ def _gauges(
     # A call has one record per call path, so weight each path by its count;
     # a plain mean lets a path with 1 launch count as much as one with 100,000.
     p = p[keep]
+    if "v.avg" not in p.columns or "v.n" not in p.columns:
+        raise ValueError("gauge records need v.avg and v.n")
     p = p.with_columns(weighted=p["v.avg"] * p["v.n"])
     p = p[["name", "metric", "run", "weighted", "v.n"]].drop_nulls()
     p = p[p["v.n"] > 0]

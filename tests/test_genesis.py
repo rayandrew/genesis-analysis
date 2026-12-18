@@ -224,3 +224,13 @@ def test_gauges_skip_paths_with_no_samples(tmp_path):
     p = g.power(counters, [KERNEL])
     assert p["watts"].to_list() == [400.0]
     assert p["runs"].to_list() == [1]
+
+
+def test_gauges_need_averages(tmp_path):
+    record = counter("r1", KERNEL, "node.power.total", "host", "gauge", avg=None)
+    path = tmp_path / "genesis.pfw.gz"
+    with gzip.open(path, "wt") as f:
+        f.write(json.dumps(record, separators=(",", ":")) + "\n")
+    _, counters = g.load(path)
+    with pytest.raises(ValueError, match="v.avg"):
+        g.power(counters, [KERNEL])
