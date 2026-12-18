@@ -1,5 +1,6 @@
-"""Tables over raw dftracer traces: kernel launches from an app trace and
-Variorum power samples from a ``dftracer_service`` trace.
+"""Tables over raw dftracer traces: kernel launches from an app trace, the
+run record of the ``runwrap`` wrapper and the Variorum power and amdgpu
+temperature samples of a ``dftracer_service`` trace.
 
 Trace ``ts`` is in microseconds since the Unix epoch.
 """
@@ -9,7 +10,7 @@ from pathlib import Path
 from dftracer.utils import DataFrame, TraceViewer, col
 
 SIZE_KEYS = ["grid_x", "grid_y", "grid_z", "workgroup_x", "workgroup_y", "workgroup_z"]
-POWER_CATS = ["node", "cpu", "gpu", "memory", "network"]
+SAMPLE_CATS = ["node", "cpu", "gpu", "memory", "network"]
 
 
 def dispatches(path: str | Path) -> DataFrame:
@@ -38,27 +39,61 @@ def launch_sizes(launches: DataFrame) -> DataFrame:
     return t.rename(columns={"dispatch_id": "launches"})
 
 
-def power(path: str | Path) -> DataFrame:
-    """Every Variorum power sample of a service trace, one row per sensor:
-    ts, sensor (such as ``gpu.socket_3.GPU_3`` or ``node.total``) and watts."""
+def run_event(path: str | Path, name: str = "laghos_run") -> dict:
+    """The one run record of a wrapper trace: ts, dur and its args without
+    the ``args.`` prefix. A ``<key>_text`` arg holds the exact digits of a
+    number that dftracer writes with 6 significant digits, so it replaces
+    ``<key>`` here."""
+    found = TraceViewer(str(path)).filter(col("name") == name).collect().to_dicts()
+    if len(found) != 1:
+        raise ValueError(f"{path}: {len(found)} {name} records, expected 1")
+    event = {"ts": found[0]["ts"], "dur": found[0]["dur"]}
+    for key, value in found[0].items():
+        if key.startswith("args."):
+            event[key.removeprefix("args.")] = value
+    for key in [k for k in event if k.endswith("_text")]:
+        try:
+            event[key.removesuffix("_text")] = float(event.pop(key))
+        except (TypeError, ValueError):
+            pass
+    return event
+
+
+def samples(path: str | Path, name: str) -> DataFrame:
+    """Every sample of the service records called ``name`` (``power`` or
+    ``temperature``), one row per sensor: ts, sensor (such as
+    ``gpu.socket_3.GPU_3`` or ``gpu.socket_3.GPU_3.junction``) and value."""
     p = (
         TraceViewer(str(path))
-        .filter((col("name") == "power") & col("cat").is_in(POWER_CATS))
+        .filter((col("name") == name) & col("cat").is_in(SAMPLE_CATS))
         .collect()
     )
     rows = []
     for record in p.to_dicts():
         for key, value in record.items():
-            if not key.startswith("args.") or value is None:
-                continue
             sensor = key.removeprefix("args.")
-            if sensor.startswith("num_"):
+            if (
+                sensor == key
+                or sensor.startswith("num_")
+                or isinstance(value, (str, bool))
+                or value is None
+            ):
                 continue
             rows.append(
                 {
                     "ts": record["ts"],
                     "sensor": f"{record['cat']}.{sensor}",
-                    "watts": float(value),
+                    "value": float(value),
                 }
             )
     return DataFrame.from_records(rows)
+
+
+def power(path: str | Path) -> DataFrame:
+    """Variorum power samples in watts: ts, sensor and watts."""
+    return samples(path, "power").rename(columns={"value": "watts"})
+
+
+def temperature(path: str | Path) -> DataFrame:
+    """amdgpu temperature samples in degrees C: ts, sensor and celsius."""
+    return samples(path, "temperature").rename(columns={"value": "celsius"})

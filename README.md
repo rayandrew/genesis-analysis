@@ -48,20 +48,16 @@ uv run --with jupyterlab jupyter lab notebooks/xsbench_genesis.ipynb
 
 ## Laghos with GPU counters for each launch
 
-[`notebooks/laghos_genesis.ipynb`](notebooks/laghos_genesis.ipynb) reads a Laghos run on tuolumne (Sedov, one rank) that has a time run, a CPU PAPI run, 5 GPU counter passes from dftracer's HIP counter mode and 10 timing runs next to 10 runs with no tool.
-`genesis-gpu.pfw.gz` holds the time, CPU and GPU counter runs, made with dftracer-utils 9065b13 (llnl-asr/dftracer-utils#175).
-The notebook reads the app and `dftracer_service` traces of the time, CPU and timing runs through `genesis_analysis.traces`.
-`analysis/` holds what no trace has, the wall time of each run and the GPU temperature samples, and the scripts that made them.
-The folder on tuolumne has a README.
-Copy the inputs into `data/laghos/` (about 2.3 GB):
+[`notebooks/laghos_genesis.ipynb`](notebooks/laghos_genesis.ipynb) reads a Laghos run on tuolumne (Sedov, one rank) that has a time run, a CPU PAPI run, 5 GPU counter passes from dftracer's HIP counter mode and 10 timing runs next to 10 runs with no tool, all in one job on one node.
+Every number comes from a trace.
+`genesis/genesis.pfw.gz` holds the time, CPU and GPU counter runs, made with dftracer-utils 33e4318 (llnl-asr/dftracer-utils#175).
+`raw/<run>/` holds the app trace, the `dftracer_service` trace with power and GPU temperature and a wrapper trace with the wall time and the times Laghos printed, which the notebook reads through `genesis_analysis.traces`.
+The folder on tuolumne has a README and the job scripts.
+Copy the inputs into `data/laghos-0ab9d3e/` (about 2.2 GB, without the app traces of the GPU passes, which the notebook does not read):
 
 ```bash
-mkdir -p data/laghos/traces/raw2 data/laghos/traces/raw3
-d=/usr/workspace/genesis-wisdom/dftracer-traces/laghos/ray
-scp tuolumne:$d/genesis/genesis-gpu.pfw.gz data/laghos/
-scp -r tuolumne:$d/analysis data/laghos/
-scp -r tuolumne:$d/raw2/measure tuolumne:$d/raw2/cpu_1 data/laghos/traces/raw2/
-scp -r "tuolumne:$d/raw3/timing_*" data/laghos/traces/raw3/
+d=/usr/workspace/genesis-wisdom/dftracer-traces/laghos/ray/run-0ab9d3e
+rsync -a --exclude 'gpu_*/laghos_*' tuolumne:$d/ data/laghos-0ab9d3e/
 uv run --with jupyterlab jupyter lab notebooks/laghos_genesis.ipynb
 ```
 

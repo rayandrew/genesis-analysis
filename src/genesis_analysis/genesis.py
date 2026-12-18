@@ -82,21 +82,34 @@ def counters_of(counters: DataFrame, names: list[str]) -> DataFrame:
     return t.rename(columns={"v.sum": "total", "run": "runs"})
 
 
-def power(counters: DataFrame, names: list[str]) -> DataFrame:
-    """Mean power in watts of each Variorum sensor while the named call
-    paths ran: the mean over the call paths of a run, then over the runs that
-    have it (``runs``)."""
+def _gauges(
+    counters: DataFrame, names: list[str], prefixes: tuple[str, ...]
+) -> DataFrame:
     p = counters[
         counters["name"].isin(names)
         & (counters["scope"] == "host")
         & (counters["kind"] == "gauge")
     ]
-    is_power = p["metric"].str_starts_with(POWER_PREFIXES[0])
-    for prefix in POWER_PREFIXES[1:]:
-        is_power = is_power | p["metric"].str_starts_with(prefix)
-    per_run = p[is_power].groupby(["name", "metric", "run"]).agg({"v.avg": "mean"})
-    t = per_run.groupby(["name", "metric"]).agg({"v.avg": "mean", "run": "count"})
+    keep = p["metric"].str_starts_with(prefixes[0])
+    for prefix in prefixes[1:]:
+        keep = keep | p["metric"].str_starts_with(prefix)
+    per_run = p[keep].groupby(["name", "metric", "run"]).agg({"v.avg": "mean"})
+    return per_run.groupby(["name", "metric"]).agg({"v.avg": "mean", "run": "count"})
+
+
+def power(counters: DataFrame, names: list[str]) -> DataFrame:
+    """Mean power in watts of each Variorum sensor while the named call
+    paths ran: the mean over the call paths of a run, then over the runs that
+    have it (``runs``)."""
+    t = _gauges(counters, names, POWER_PREFIXES)
     return t.rename(columns={"v.avg": "watts", "run": "runs"})
+
+
+def temperature(counters: DataFrame, names: list[str]) -> DataFrame:
+    """Mean amdgpu temperature in degrees C of each GPU sensor while the named
+    call paths ran, averaged as in ``power``."""
+    t = _gauges(counters, names, ("gpu.temperature.",))
+    return t.rename(columns={"v.avg": "celsius", "run": "runs"})
 
 
 def show(frame: DataFrame, digits: int = 4) -> str:
