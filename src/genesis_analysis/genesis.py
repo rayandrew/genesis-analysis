@@ -1,7 +1,8 @@
 """Tables over a genesis file from dftracer_genesis_gen_dist.
 
 A genesis file holds one ``run`` record per PAPI set, one ``func`` record per
-call path and one ``counter`` record per call path and metric. Each PAPI set is
+call path and category and one ``counter`` record per call path, category and
+metric. Each PAPI set is
 a separate execution, so a counter of a call path comes from the sets that
 measured it and is averaged over them.
 """
@@ -69,11 +70,25 @@ def calls(funcs: DataFrame, cats: list[str]) -> DataFrame:
     return t.sort_values("time_us", ascending=False)
 
 
-def counters_of(counters: DataFrame, names: list[str]) -> DataFrame:
+def _of(counters: DataFrame, names: list[str], cats: list[str] | None):
+    """Rows of the named calls, and of the categories when ``cats`` is given.
+    A host call and a kernel can share a name, so a genesis file that keys
+    records by (path, cat) needs ``cats`` to keep them apart."""
+    keep = counters["name"].isin(names)
+    if cats is None:
+        return keep
+    if "cat" not in counters.columns:
+        raise ValueError("cats needs counter records with a cat field")
+    return keep & counters["cat"].isin(cats)
+
+
+def counters_of(
+    counters: DataFrame, names: list[str], cats: list[str] | None = None
+) -> DataFrame:
     """Each PAPI counter (CPU or rocp_sdk GPU) of the named calls: the total over
     a run, averaged over the runs whose PAPI set measured it. Counters with no
     total (``NO_TOTAL_MARKS``) are left out."""
-    keep = (counters["scope"] == "pid") & counters["name"].isin(names)
+    keep = (counters["scope"] == "pid") & _of(counters, names, cats)
     for mark in NO_TOTAL_MARKS:
         keep = keep & (counters["metric"].str_count(mark) == 0)
     c = counters[keep]
@@ -82,21 +97,52 @@ def counters_of(counters: DataFrame, names: list[str]) -> DataFrame:
     return t.rename(columns={"v.sum": "total", "run": "runs"})
 
 
-def power(counters: DataFrame, names: list[str]) -> DataFrame:
-    """Mean power in watts of each Variorum sensor while the named call
-    paths ran: the mean over the call paths of a run, then over the runs that
-    have it (``runs``)."""
+def _gauges(
+    counters: DataFrame,
+    names: list[str],
+    prefixes: tuple[str, ...],
+    cats: list[str] | None,
+) -> DataFrame:
     p = counters[
-        counters["name"].isin(names)
+        _of(counters, names, cats)
         & (counters["scope"] == "host")
         & (counters["kind"] == "gauge")
     ]
-    is_power = p["metric"].str_starts_with(POWER_PREFIXES[0])
-    for prefix in POWER_PREFIXES[1:]:
-        is_power = is_power | p["metric"].str_starts_with(prefix)
-    per_run = p[is_power].groupby(["name", "metric", "run"]).agg({"v.avg": "mean"})
-    t = per_run.groupby(["name", "metric"]).agg({"v.avg": "mean", "run": "count"})
+    keep = p["metric"].str_starts_with(prefixes[0])
+    for prefix in prefixes[1:]:
+        keep = keep | p["metric"].str_starts_with(prefix)
+    # A call has one record per call path, so weight each path by its count;
+    # a plain mean lets a path with 1 launch count as much as one with 100,000.
+    p = p[keep]
+    if "v.avg" not in p.columns or "v.n" not in p.columns:
+        raise ValueError("gauge records need v.avg and v.n")
+    p = p.with_columns(weighted=p["v.avg"] * p["v.n"])
+    p = p[["name", "metric", "run", "weighted", "v.n"]].drop_nulls()
+    p = p[p["v.n"] > 0]
+    per_run = p.groupby(["name", "metric", "run"]).agg(
+        {"weighted": "sum", "v.n": "sum"}
+    )
+    per_run = per_run.with_columns(**{"v.avg": per_run["weighted"] / per_run["v.n"]})
+    return per_run.groupby(["name", "metric"]).agg({"v.avg": "mean", "run": "count"})
+
+
+def power(
+    counters: DataFrame, names: list[str], cats: list[str] | None = None
+) -> DataFrame:
+    """Mean power in watts of each Variorum sensor while the named calls
+    ran: the mean over the call paths of a run, weighted by each path's
+    sample count, then the mean over the runs that have it (``runs``)."""
+    t = _gauges(counters, names, POWER_PREFIXES, cats)
     return t.rename(columns={"v.avg": "watts", "run": "runs"})
+
+
+def temperature(
+    counters: DataFrame, names: list[str], cats: list[str] | None = None
+) -> DataFrame:
+    """Mean amdgpu temperature in degrees C of each GPU sensor while the named
+    call paths ran, averaged as in ``power``."""
+    t = _gauges(counters, names, ("gpu.temperature.",), cats)
+    return t.rename(columns={"v.avg": "celsius", "run": "runs"})
 
 
 def show(frame: DataFrame, digits: int = 4) -> str:

@@ -146,3 +146,91 @@ def test_show_escapes_and_rounds():
     out = g.show(DataFrame.from_records([{"name": "<k>", "v": 1.23456, "n": 3}]))
     assert "<th>name</th><th>v</th><th>n</th>" in out
     assert "<td>&lt;k&gt;</td><td>1.235</td><td>3</td>" in out
+
+
+def test_cats_keep_a_kernel_apart_from_a_host_call(tmp_path):
+    records = [
+        counter("r1", KERNEL, "PAPI_TOT_CYC", "pid", "delta", sum=10.0)
+        | {"cat": "KERNEL_DISPATCH"},
+        counter("r1", KERNEL, "PAPI_TOT_CYC", "pid", "delta", sum=99.0)
+        | {"cat": "HIP_RUNTIME_API"},
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", avg=400.0)
+        | {"cat": "KERNEL_DISPATCH"},
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", avg=100.0)
+        | {"cat": "HIP_RUNTIME_API"},
+        counter(
+            "r1",
+            KERNEL,
+            "gpu.temperature.socket_0.GPU_0.junction",
+            "host",
+            "gauge",
+            avg=47.0,
+        )
+        | {"cat": "KERNEL_DISPATCH"},
+        counter(
+            "r1",
+            KERNEL,
+            "gpu.temperature.socket_0.GPU_0.junction",
+            "host",
+            "gauge",
+            avg=40.0,
+        )
+        | {"cat": "HIP_RUNTIME_API"},
+    ]
+    path = tmp_path / "genesis.pfw.gz"
+    with gzip.open(path, "wt") as f:
+        for r in records:
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    _, counters = g.load(path)
+    cats = ["KERNEL_DISPATCH"]
+    assert g.counters_of(counters, [KERNEL], cats)["total"].to_list() == [10.0]
+    assert g.power(counters, [KERNEL], cats)["watts"].to_list() == [400.0]
+    assert g.temperature(counters, [KERNEL], cats)["celsius"].to_list() == [47.0]
+    assert g.counters_of(counters, [KERNEL])["total"].to_list() == [109.0]
+
+
+def test_cats_need_a_cat_column(genesis_file):
+    _, counters = g.load(genesis_file)
+    with pytest.raises(ValueError, match="cat"):
+        g.counters_of(counters, [KERNEL], ["KERNEL_DISPATCH"])
+
+
+def test_gauges_weight_each_path_by_its_count(tmp_path):
+    records = [
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=99, avg=400.0),
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=1, avg=300.0)
+        | {"path": "hipMemcpy;" + KERNEL},
+    ]
+    path = tmp_path / "genesis.pfw.gz"
+    with gzip.open(path, "wt") as f:
+        for r in records:
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    _, counters = g.load(path)
+    assert g.power(counters, [KERNEL])["watts"].to_list() == [399.0]
+
+
+def test_gauges_skip_paths_with_no_samples(tmp_path):
+    records = [
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=1, avg=400.0),
+        counter("r1", KERNEL, "node.power.total", "host", "gauge", n=1, avg=None)
+        | {"path": "hipMemcpy;" + KERNEL},
+        counter("r2", KERNEL, "node.power.total", "host", "gauge", n=0, avg=0.0),
+    ]
+    path = tmp_path / "genesis.pfw.gz"
+    with gzip.open(path, "wt") as f:
+        for r in records:
+            f.write(json.dumps(r, separators=(",", ":")) + "\n")
+    _, counters = g.load(path)
+    p = g.power(counters, [KERNEL])
+    assert p["watts"].to_list() == [400.0]
+    assert p["runs"].to_list() == [1]
+
+
+def test_gauges_need_averages(tmp_path):
+    record = counter("r1", KERNEL, "node.power.total", "host", "gauge", avg=None)
+    path = tmp_path / "genesis.pfw.gz"
+    with gzip.open(path, "wt") as f:
+        f.write(json.dumps(record, separators=(",", ":")) + "\n")
+    _, counters = g.load(path)
+    with pytest.raises(ValueError, match="v.avg"):
+        g.power(counters, [KERNEL])
